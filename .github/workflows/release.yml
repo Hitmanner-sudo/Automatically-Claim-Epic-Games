@@ -5,8 +5,9 @@ run-name: ${{ inputs.publish_run == '' && format('Candidate {0}', inputs.version
 # file that is published is the very file that was tried beforehand:
 #
 #   1. Run it with a version (v1.2.3). It tests, builds the program and
-#      keeps it with the run ("candidate"). Nothing is published. The log
-#      prints each file's SHA-256.
+#      keeps it with the run ("candidate"), together with the licence texts
+#      that are published next to it. Nothing is published. The log prints
+#      each program file's SHA-256.
 #   2. Try that file. Then run it again with the same version, with
 #      "publish_run" set to the number of the first run (the digits at the
 #      end of its address), "sha256" set to the SHA-256 of the file that was
@@ -96,16 +97,20 @@ jobs:
             $vi = $f.VersionInfo
             if ($vi.ProductName -ne 'EpicAutoClaim' -or $vi.ProductVersion -ne $v -or $vi.FileVersion -ne "$v.0") { throw "${d}: Windows reads '$($vi.ProductName)' $($vi.ProductVersion) ($($vi.FileVersion)) from the file, want EpicAutoClaim $v" }
             "{0,-9} {1,9} bytes  SHA-256 {2}" -f $d, $f.Length, (Get-FileHash $f.FullName -Algorithm SHA256).Hash
+            # The licence texts go with the file: the libraries built into
+            # it ask for that. As .txt, so that a double-click opens them.
+            Copy-Item LICENSE "$d/LICENSE.txt"
+            Copy-Item THIRD_PARTY_NOTICES.md "$d/THIRD_PARTY_NOTICES.txt"
           }
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-standard
-          path: standard/EpicAutoClaim.exe
+          path: standard/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-symbols
-          path: symbols/EpicAutoClaim.exe
+          path: symbols/
           if-no-files-found: error
 
   publish:
@@ -175,6 +180,10 @@ jobs:
           $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash
           if ($hash -ne "$env:WANT".Trim().ToUpper()) { throw "this is not the file that was tried: its SHA-256 is $hash" }
           if ($f.VersionInfo.ProductVersion -ne $v) { throw "the candidate says it is version $($f.VersionInfo.ProductVersion), not $v" }
+          # The licence texts are published next to it.
+          foreach ($n in 'LICENSE.txt', 'THIRD_PARTY_NOTICES.txt') {
+            if (-not (Test-Path $n -PathType Leaf)) { throw "the candidate does not carry $n; build a new candidate and try that one" }
+          }
 
           # A version is published once.
           $refs = gh api "repos/$env:REPO/git/matching-refs/tags/$tag" | ConvertFrom-Json
@@ -201,6 +210,8 @@ jobs:
           - The file is not code-signed. Windows may ask before running it (**More info → Run anyway**). Where **Smart App Control** is switched on, Windows decides by itself whether an unsigned program may start and offers no "run anyway"; if it refuses this file, nothing is installed and nothing is broken. See the README.
           - To see for yourself that it works on your PC: ``EpicAutoClaim.exe once --dry-run`` rehearses everything except the order. If this week's game is already in your library, ``EpicAutoClaim.exe once --again`` orders it again for real: Epic answers that you have it, which shows that the whole path works, and nothing changes.
 
+          Licence: MIT (``LICENSE.txt``). The program is built together with open-source software by others (the Go runtime and libraries, Gorilla WebSocket); their notices are in ``THIRD_PARTY_NOTICES.txt``. Both files are attached to this release.
+
           SHA-256 of ``EpicAutoClaim.exe``: ``$hash``
 
           $from
@@ -212,5 +223,8 @@ jobs:
           name: EpicAutoClaim ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           body_path: release-notes.md
-          files: EpicAutoClaim.exe
+          files: |
+            EpicAutoClaim.exe
+            LICENSE.txt
+            THIRD_PARTY_NOTICES.txt
           fail_on_unmatched_files: true
